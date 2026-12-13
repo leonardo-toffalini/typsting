@@ -1,0 +1,13 @@
+H,source,T,mean
+0.1,S2 policy (hzm51rjf; S2 report Fig. 5),128,278.6
+0.1,S2 policy (hzm51rjf; S2 report Fig. 5),256,586.2
+0.1,S2 policy (hzm51rjf; S2 report Fig. 5),512,1192.1
+0.1,S2 policy (hzm51rjf; S2 report Fig. 5),1024,2376.3
+0.1,n7h26l8d (saved eval CSV),128,432.7
+0.1,n7h26l8d (saved eval CSV),256,922.2
+0.1,n7h26l8d (saved eval CSV),512,1901.3
+0.8,S2 policy (read off slide 14; approx.),128,1.3e4
+0.8,S2 policy (read off slide 14; approx.),256,5.0e4
+0.8,S2 policy (read off slide 14; approx.),512,1.9e5
+0.8,S2 policy (read off slide 14; approx.),1024,7.2e5
+0.8,S2 policy (read off slide 14; approx.),2048,2.8e6

@@ -1,0 +1,6 @@
+T=128: n=20480 mean=1173.5 std=1167.2 ci95=16.0
+T=256: n=20480 mean=2847.9 std=1595.7 ci95=21.9
+T=512: n=20480 mean=6279.3 std=2123.1 ci95=29.1
+T=1024: n=20480 mean=13386.4 std=2954.1 ci95=40.5
+T=2048: n=20480 mean=27773.5 std=3847.0 ci95=52.7
+Wrote 5 rows to results/sem3/eval_sem3_h01_scale10.csv
