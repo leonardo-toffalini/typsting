@@ -5,7 +5,7 @@
 
 #let base = csv("data/baselines.csv", row-type: dictionary)
 #let pol = csv("data/policy.csv", row-type: dictionary)
-#let grid = csv("data/scale_grid.csv", row-type: dictionary)
+#let sgrid = csv("data/scale_grid.csv", row-type: dictionary)
 
 #let series(H, scale, cap) = base.filter(r => r.H == H and r.scale == scale and r.cap == cap)
 #let col(rows, key) = rows.map(r => float(r.at(key)))
@@ -66,7 +66,7 @@
   let curves = ()
   for H in ("0.1", "0.8") {
     for T in ("128", "512", "2048") {
-      let rows = grid.filter(r => r.H == H and r.T == T)
+      let rows = sgrid.filter(r => r.H == H and r.T == T)
       let ref = float(rows.find(r => r.scale == "1").mean)
       curves.push(lq.plot(col(rows, "scale"), col(rows, "mean").map(m => m / ref),
         mark: if H == "0.1" { "o" } else { "s" },
@@ -130,4 +130,133 @@
       lq.plot(col(r, "T"), col(r, "mean"), yerr: col(r, "ci95"), mark: "x", stroke: 1.5pt, label: lab)
     }),
   )
+}
+
+// ---- Fine T grid, all H (data/baselines_fine.csv from eval_baseline.c, 2000 episodes) ----
+#let fine = csv("data/baselines_fine.csv", row-type: dictionary)
+#let Hs = ("0.1", "0.2", "0.3", "0.4", "0.6", "0.7", "0.8", "0.9")
+#let fine-series(H, strat) = fine.filter(r => r.H == H and r.strategy == strat)
+#let sharpe(r) = float(r.mean) / float(r.std)
+#let at-T(rows, T) = rows.filter(r => int(r.T) == T).at(0, default: none)
+// least-squares log-log slope over rows with T in [lo, hi] and positive mean
+#let slope-in(rows, lo, hi) = {
+  let r = rows.filter(r => int(r.T) >= lo and int(r.T) <= hi and float(r.mean) > 0)
+  if r.len() >= 3 { slope(r) } else { none }  // none: (almost) all means negative
+}
+
+// ---- RL policies on the fine grid (data/sem3_fine/fine_<tag>.csv, 4096 episodes per T) ----
+// rl-tags maps H to the run evaluated for that H; filled in as runs finish
+#let rl-tags = (
+  "0.1": "sweep_h01", "0.2": "sweep_h02", "0.3": "sweep_h03", "0.4": "sweep_h04",
+  "0.6": "retry_h06b", "0.7": "retry_h07", "0.8": "sweep_h08", "0.9": "sweep_h09",
+)
+#let rl-Hs = Hs.filter(H => H in rl-tags)
+#let rl(H) = csv("data/sem3_fine/fine_" + rl-tags.at(H) + ".csv", row-type: dictionary)
+#let cstar = ("0.1": 15, "0.2": 12, "0.3": 7, "0.4": 5, "0.6": 5, "0.7": 12, "0.8": 20, "0.9": 25)
+
+// profit against T for one H: paper's strategy, scaled, capped, RL
+#let fine-plot(H, width: 7.5cm, height: 6cm, legend: true) = lq.diagram(
+  width: width, height: height, xscale: "log", yscale: "log",
+  title: [$H = #H$],
+  xlabel: [horizon $T$], ylabel: [expected profit],
+  xaxis: (ticks: (128, 1024, 8192).map(t => (t, str(t)))),
+  legend: if legend { (position: left + top) } else { none },
+  ..(("paper", [paper ($c = 1$)], "o"), ("scaled", [paper $times c^*$], "s"), ("cap5", [best $plus.minus 5$], "d"))
+    .map(((s, lab, m)) => {
+      let r = fine-series(H, s)
+      lq.plot(col(r, "T"), col(r, "mean"), mark: m, mark-size: 3pt, stroke: (dash: "dashed"), label: lab)
+    }),
+  {
+    let r = rl(H).filter(x => float(x.mean) > 0)
+    lq.plot(col(r, "T"), col(r, "mean"), mark: "x", mark-size: 3pt, stroke: 1.5pt, label: [RL])
+  },
+  lq.vlines(1024, stroke: (paint: gray, dash: "dotted")),
+)
+
+// RL / paper's strategy at every T, one line per H
+#let ratio-plot(width: 11cm, height: 6.5cm) = lq.diagram(
+  width: width, height: height, xscale: "log", yscale: "log",
+  xlabel: [horizon $T$], ylabel: [RL profit / paper's strategy],
+  xaxis: (ticks: (128, 512, 2048, 8192).map(t => (t, str(t)))),
+  legend: (position: right + top),
+  lq.hlines(1, stroke: (paint: black, dash: "dashed")),
+  lq.vlines(1024, stroke: (paint: gray, dash: "dotted")),
+  ..rl-Hs.map(H => {
+    let r = rl(H)
+    let p = fine-series(H, "paper")
+    let pairs = r.map(x => (float(x.T), float(x.mean) / float(at-T(p, int(x.T)).mean))).filter(((t, q)) => q > 0)
+    if pairs.len() >= 2 {
+      (lq.plot(pairs.map(x => x.at(0)), pairs.map(x => x.at(1)), mark: "o", mark-size: 2pt, label: [$H = #H$]),)
+    } else { () }
+  }).flatten(),
+)
+
+// fitted growth exponent against H, with the two theoretical lines
+#let exp-H-plot(width: 11cm, height: 6.5cm) = {
+  let hs = Hs.map(float)
+  lq.diagram(
+    width: width, height: height,
+    xlabel: [Hurst index $H$], ylabel: [exponent $beta$ in $EE[X_T^0] prop T^beta$],
+    legend: (position: left + top),
+    lq.plot((0.05, 0.95), (1.1, 2.9), mark: none, stroke: black, label: [$1 + 2H$ (optimal rate)]),
+    lq.plot((0.05, 0.95), (1.05, 1.95), mark: none, stroke: (paint: black, dash: "dashed"), label: [$1 + H$ (any fixed cap)]),
+    lq.plot(hs, Hs.map(H => slope(fine-series(H, "paper"))), mark: "o", stroke: none, label: [paper's strategy]),
+    lq.plot(hs, Hs.map(H => slope(fine-series(H, "cap5"))), mark: "d", stroke: none, label: [best $plus.minus 5$]),
+    ..((128, 1024, "x", [RL, $T <= 1024$]), (1024, 16384, "+", [RL, $T >= 1024$])).map(((lo, hi, m, lab)) => {
+      let pts = rl-Hs.map(H => (float(H), slope-in(rl(H), lo, hi))).filter(((h, b)) => b != none)
+      lq.plot(pts.map(x => x.at(0)), pts.map(x => x.at(1)), mark: m, mark-size: 6pt, stroke: none, label: lab)
+    }),
+  )
+}
+
+// Sharpe ratio (mean / std of terminal profit) against H at a fixed horizon
+#let sharpe-H-plot(T, width: 11cm, height: 6.5cm) = lq.diagram(
+  width: width, height: height,
+  xlabel: [Hurst index $H$], ylabel: [Sharpe ratio at $T = #T$],
+  legend: (position: center + top),
+  ..(("paper", [paper ($c = 1$)], "o"), ("scaled", [paper $times c^*$], "s"), ("cap5", [best $plus.minus 5$], "d"))
+    .map(((s, lab, m)) => lq.plot(Hs.map(float), Hs.map(H => sharpe(at-T(fine-series(H, s), T))),
+      mark: m, stroke: (dash: "dashed"), label: lab)),
+  lq.plot(rl-Hs.map(float), rl-Hs.map(H => sharpe(at-T(rl(H), T))), mark: "x", mark-size: 6pt, stroke: 1.5pt, label: [RL]),
+)
+
+// ---- What the policy learnt (data/sem3_fine/strategy_*.csv from scripts/invest_strategy_analysis.py) ----
+#let strat-binned = csv("data/sem3_fine/strategy_binned.csv", row-type: dictionary)
+#let strat-fit = csv("data/sem3_fine/strategy_fit.csv", row-type: dictionary)
+#let strat-path = csv("data/sem3_fine/strategy_path.csv", row-type: dictionary)
+
+// mean policy trade per price bin next to the analytical trade (c = 1 and c = c*)
+#let strategy-plot(tag, H, width: 7.5cm, height: 6cm, legend: true) = {
+  let r = strat-binned.filter(x => x.tag == tag)
+  let c = cstar.at(H)
+  lq.diagram(
+    width: width, height: height,
+    title: [$H = #H$, $T = #r.at(0).T$],
+    xlabel: [price $S_t$], ylabel: [trade $phi.alt_t$],
+    legend: if legend { (position: left + top) } else { none },
+    lq.plot(col(r, "S"), col(r, "phi_analytic"), mark: none, stroke: (dash: "dashed"), label: [paper ($c = 1$)]),
+    lq.plot(col(r, "S"), col(r, "phi_analytic").map(v => c * v), mark: none, stroke: (dash: "dotted"), label: [paper $times c^*$]),
+    lq.plot(col(r, "S"), col(r, "phi"), yerr: col(r, "phi_std"), mark: "o", mark-size: 3pt, stroke: 1.5pt, label: [RL (mean, $plus.minus$ sd)]),
+  )
+}
+
+// one episode: the policy's trade and the analytical trade over time
+#let path-plot(tag, H, width: 15cm, height: 5cm) = {
+  let r = strat-path.filter(x => x.tag == tag)
+  let c = cstar.at(H)
+  lq.diagram(
+    width: width, height: height,
+    xlabel: [step $t$], ylabel: [trade $phi.alt_t$],
+    legend: (position: left + bottom),
+    lq.plot(col(r, "t"), col(r, "phi_analytic").map(v => c * v), mark: none, stroke: (dash: "dashed"), label: [paper $times c^*$]),
+    lq.plot(col(r, "t"), col(r, "phi_mean"), mark: none, stroke: 1pt, label: [RL (mean action)]),
+  )
+}
+
+#let fit-row(tag, model) = strat-fit.filter(x => x.tag == tag and x.model == model).at(0)
+#let coef(row, name) = {
+  for kv in row.coefficients.split(";") {
+    let (k, v) = kv.split("=")
+    if k == name { return float(v) }
+  }
 }

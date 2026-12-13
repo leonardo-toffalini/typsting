@@ -16,139 +16,128 @@
 )
 
 #set heading(numbering: none)
+#set text(size: 22pt)
 
 #title-slide()
 
-= Problem statement
+= Problem
 
-== Fractional Brownian motion
-#figure[
-  #image("mmfbb_volatility_visualisation.png")
-]
-
-== Market model
-Market model @rasonyi_nika:
-$
-  X_t^1(phi.alt) &:= z^1 + integral_0^t phi.alt_u dif u #flushr("(risky)") \
-  X_t^0(phi.alt) &:= z^0 - integral_0^t phi.alt_u S_u dif u - integral_0^t lambda abs(phi.alt_u)^alpha dif u #flushr("(riskless)")
-$
-
-Goal: $max_(phi.alt in cal(A)(T)) EE[X_T^0(phi.alt)]$.
-
-Analytical strategy @rasonyi_nika: $phi.alt_t = "sgn"(S_t (H - 1\/2)) abs(S_t)^(1\/(alpha - 1))$,
-asymptotically optimal rate $T^(1 + H alpha\/(alpha-1))$.
-
-= Previous work
-
-== Second semester
-- Continuous actions (Gaussian policy, LSTM core), randomised horizon $T$
-- $H = 0.1$: policy earns 1.4--2.3$times$ the analytical strategy for $T <= 2048$,
-  falls behind only at $T >= 131072$
-- $H = 0.8, 0.9$: policy one to two orders of magnitude *below*
-- Both left unexplained
-
-#figure(image("eval_invest_horizon_pairs_loglog_262144.png", width: 80%))
-
-= This semester: why?
-
-== Exact evaluation
-- Headless C evaluator: scripted strategies run through the *same* environment
-  (prices, friction, forced liquidation), 2000 episodes, 95% CIs
-- Episode of horizon $T$: $T$ trading steps $+$ $T + 1$ liquidation steps
-- Reproduces the S2 baseline at $H = 0.1$ $arrow.r$ that comparison was fair
-- Corrections to last semester:
-  - market bound integrated over $[0, T]$ instead of $2T + 1$ steps (off by $2^(1+2H)$)
-  - $H = 0.8$ baseline not reproducible (3.5--6$times$ too high) $arrow.r$ withdrawn
-  - eval script copied one batch mean $arrow.r$ no spread; now logs $EE[X^2]$
-
-== The agent's trades are capped
-The action is clipped to $[-5, 5]$, the analytical strategy is not
-($abs(phi.alt_t) = abs(S_t) approx 50$ at $t = 128$ for $H = 0.8$).
-
-#block(inset: 0.6em, stroke: (left: 2pt + gray))[
-  *Proposition.* If $abs(phi.alt_t) <= K$ a.s., then
+== Market model @rasonyi_nika
+#grid(columns: (1fr, 1fr), gutter: 1em,
+[
+  Price $S_t$: fractional Brownian motion, Hurst index $H$
   $
-    X_T^0(phi.alt) <= K integral_0^T abs(S_t) dif t, quad
-    EE[X_T^0(phi.alt)] <= K sqrt(2/pi) T^(1+H)/(1+H).
+    X_t^1 &= integral_0^t phi.alt_u dif u \
+    X_t^0 &= - integral_0^t phi.alt_u S_u dif u - integral_0^t lambda abs(phi.alt_u)^alpha dif u
   $
-  _Proof:_ friction $<= 0$, $-phi.alt S <= K abs(S)$, $EE abs(S_t) = sqrt(2\/pi) t^H$. $square$
-]
+  Goal: $max EE[X_T^0]$ with $X_T^1 = 0$.
+],
+image("mmfbb_volatility_visualisation.png"))
 
-Optimum grows like $T^(1 + H alpha\/(alpha - 1))$ $arrow.r$ any fixed cap loses a
-factor $T^(H\/(alpha - 1))$: slowly for $H = 0.1$, immediately for $H = 0.8$.
+Guasoni--Nika--Rásonyi: $phi.alt_t = "sgn"(S_t (H - 1\/2)) abs(S_t)^(1\/(alpha - 1))$ is
+*asymptotically optimal*, profit $prop T^(1 + 2H)$ (here $alpha = 2$).
 
-== $H = 0.1$
-#align(center, text(size: 17pt, comparison-plot("0.1", width: 20cm, height: 10.5cm)))
+== Goal: compete with the analytical strategy
+Learn a policy with RL that competes on three fronts:
++ *fixed horizons* -- earn more for each finite $T$
++ *rate* -- grow like $T^(1+2H)$
++ *across $H$* -- in expected profit *and* Sharpe ratio
 
-== $H = 0.8$
-#align(center, text(size: 17pt, comparison-plot("0.8", width: 20cm, height: 10.5cm)))
+#v(1em)
+*Why:* the optimum is known here $=>$ a validation. If RL matches a provably
+optimal strategy, we can trust it more where no such result exists.
 
-== Growth exponents match the bound
-#align(center, table(
-  columns: 5,
-  align: (left, center, center, center, center),
-  table.header([*Strategy*], [*$H = 0.1$*], [*pred.*], [*$H = 0.8$*], [*pred.*]),
-  [analytical], [#exponent("0.1", "1", "0")], [$1.2$], [#exponent("0.8", "1", "0")], [$2.6$],
-  [analytical $times 15$], [#exponent("0.1", "15", "0")], [$1.2$], [#exponent("0.8", "15", "0")], [$2.6$],
-  [best $plus.minus 5$-capped], [#exponent("0.1", "1000", "5")], [$1.1$], [#exponent("0.8", "1000", "5")], [$1.8$],
-  [RL policy (S2)], [#policy-exponent("0.1", 0)], [$<= 1.1$], [#policy-exponent("0.8", 0)\*], [$<= 1.8$],
-))
-- S2 policy reaches 98%, 95%, 85%, 80% of the best $plus.minus 5$ strategy (bang-bang)
-- Its edge over the baseline = trading at full speed
+= Why last semester fell short
 
-#text(size: 0.7em)[\*read off the S2 plot]
+== Last semester
+- One policy for all $T$ (randomised horizon), trades capped at $abs(phi.alt) <= 5$
+- $H = 0.1$: 1.4--2.3$times$ the analytical strategy for $T <= 2048$, behind for $T >= 131072$
+- $H = 0.8, 0.9$: one to two orders of magnitude *below*
 
-== Loosening the cap
-#align(center, text(size: 17pt, cap-plot(width: 20cm, height: 10.5cm)))
+#v(1em)
+Explanation: the cap.
 
-== The analytical strategy is under-scaled
-#align(center, text(size: 17pt, scale-plot(width: 20cm, height: 9cm)))
-$c^* approx 15$ for both $H$ and all $T$: 7--9$times$ more profit. The scaled
-strategy is the fair baseline; the policy is 3--5$times$ below it at $H = 0.1$.
+== A fixed cap limits the rate
+*Proposition.* If $abs(phi.alt_t) <= K$, then
+$
+  EE[X_T^0] <= K sqrt(2\/pi) T^(1+H)\/(1+H).
+$
+#grid(columns: (1.1fr, 1fr), gutter: 1em, align: horizon,
+[
+- capped: at most $T^(1 + H)$, optimum: $T^(1 + 2H)$
+- no fixed cap works for _all_ $T$; it only moves where it binds
+- $=>$ set the cap from the longest training horizon:
+  $K = 3 c^* dot 1024^H$
+],
+text(size: 13pt, exp-H-plot(width: 12cm, height: 8cm)))
 
-== Removing the cap
-- `action_scale`: trade $=$ clip(action, $plus.minus 5$) $times$ scale, network
-  outputs stay $O(1)$
-- Rewards are clamped to $[-1, 1]$ in training $arrow.r$ reward scale sized from
-  the 99th percentile of step P&L
-- Seeding fixed (env re-seeded from the clock before)
+= Results
 
-#align(center, table(
-  columns: 4,
-  table.header([*Run*], [*$H$*], [*cap*], [*reward scale*]),
-  [`sem3_h01_scale4`], [0.1], [$plus.minus 20$], [$10^(-5)$],
-  [`sem3_h01_scale10`], [0.1], [$plus.minus 50$], [$10^(-5)$],
-  [`sem3_h08_cap5`], [0.8], [$plus.minus 5$], [$10^(-6)$],
-  [`sem3_h08_scale2000`], [0.8], [$plus.minus 10^4$], [$5 dot 10^(-9)$],
-))
+== Setup
+- One policy per $H in {0.1, ..., 0.9}$, PPO + LSTM, $5 dot 10^8$ steps (7 min on a 4090)
+- Training horizons $T tilde U[128, 1024]$
+- Evaluation: 29 horizons from 128 to 16384, 4096 episodes each
+- Benchmarks:
+  - *paper* ($c = 1$): the analytical strategy
+  - *paper $times c^*$*: best constant multiple (optimal in rate, not in constant)
+  - *best $plus.minus 5$*: what last semester's agent could reach
 
-== Results: $H = 0.1$
-#align(center, text(size: 17pt, sem3-plot("0.1", width: 20cm, height: 10.5cm)))
+== Fixed horizons
+#align(center, text(size: 14pt, grid(columns: 2, gutter: 1.5em,
+  fine-plot("0.1", width: 11cm, height: 9cm), fine-plot("0.8", width: 11cm, height: 9cm, legend: false))))
 
-== Results: $H = 0.8$
-#align(center, text(size: 17pt, sem3-plot("0.8", width: 20cm, height: 10.5cm)))
+== Fixed horizons across $H$
+#grid(columns: (1.4fr, 1fr), gutter: 1em, align: horizon,
+  text(size: 13pt, ratio-plot(width: 13cm, height: 9.5cm)),
+  [
+    - $H <= 0.3$: beats the paper at *all* 29 horizons (×14 to ×1.8)
+    - $H = 0.1$: beats even paper $times c^*$ (×1.4)
+    - $H >= 0.8$: beats the paper from $T approx 300$, loses at short $T$
+    - $H in {0.4, 0.6, 0.7}$: wins only on narrow short ranges -- weakest signal near $1\/2$
+  ])
 
-== What lifting the cap did
-- $H = 0.1$, cap $plus.minus 50$: *1.09--1.43$times$ the scaled analytical
-  strategy* at every $T$ (also $T = 2048$, outside training)
-  $arrow.r$ uses more than the current price
-- $H = 0.1$, cap $plus.minus 20$: beats the $plus.minus 5$ optimum by 10--17%, but
-  only $approx 40%$ of what $plus.minus 20$ allows
-- $H = 0.8$, cap $plus.minus 10^4$: *75--115$times$ the $plus.minus 5$ ceiling*;
-  still 0.33--0.80$times$ the scaled analytical, exponent 2.04 vs 2.6,
-  negative at $T = 128$
-- $H = 0.8$, $plus.minus 5$ with smaller reward scale: not converged (16--39% of
-  the capped optimum)
+== Growth rate
+#grid(columns: (1.4fr, 1fr), gutter: 1em, align: horizon,
+  text(size: 13pt, exp-H-plot(width: 13cm, height: 9.5cm)),
+  [
+    - $H = 0.8$: exponent 2.59 on $[1024, 16384]$, optimal is 2.6
+    - $H <= 0.2$: advantage shrinks slowly with $T$
+    - all capped: eventually $T^(1+H)$
+  ])
 
-#text(size: 0.7em)[One seed per run; 20480 evaluation episodes per $T$; eval now
-uses frozen observation statistics from the training horizon range.]
+== Sharpe ratios across $H$
+#grid(columns: (1.4fr, 1fr), gutter: 1em, align: horizon,
+  text(size: 13pt, sharpe-H-plot(1024, width: 13cm, height: 9.5cm)),
+  [
+    - benchmarks: bounded, smallest near $H = 1\/2$
+    - RL, $H = 0.1$: 14.7 vs 1.07
+    - RL, $H >= 0.8$: below the benchmarks
+  ])
+
+== What did the policy learn?
+#grid(columns: (1.2fr, 1fr), gutter: 1em, align: horizon,
+  text(size: 13pt, strategy-plot(rl-tags.at("0.1") + "_T1024", "0.1", width: 12cm, height: 9.5cm)),
+  [
+    - Same *sign structure*: contrarian for $H < 1\/2$, momentum for $H > 1\/2$
+    - But not the same form: price level explains 4--45%
+    - $+$ last 3 increments: up to 71%
+    - Trades on recent moves: the next fBm increment depends on the past
+  ])
+
+= Conclusion
+
+== Takeaway
+- The gap was the cap, not learning
+- Where the optimum is known, RL *beats* it at almost every horizon for $H$ away from $1\/2$ -- also beyond the training range
+- $=>$ motivates RL where no optimal strategy is known
+
+*Limits:* capped $=>$ asymptotic rate $1 + H$; fails near $H = 1\/2$; per-$H$ cap; short horizons at $H >= 0.8$; single seed
 
 == Future work
-- Several seeds per run; tune the $H = 0.8$ runs
-- What does the $H = 0.1$ policy use beyond the price?
-- Closed form for the optimal scale $c^*$
-- Other $alpha$, $lambda$: predicted gap $T^(H\/(alpha - 1))$
-- Curriculum over the horizon distribution
+- Several seeds per $H$
+- Make it work near $H = 1\/2$
+- Long horizons at $H > 1\/2$: liquidation cost must reach the agent earlier
+- Market models without a known optimum (rough volatility)
 
 == References
 #text(size: 14pt, bibliography("refs.bib", full: true, title: none))

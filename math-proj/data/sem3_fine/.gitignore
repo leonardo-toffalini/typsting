@@ -1,0 +1,3 @@
+# raw policy dumps (1.9 GB) and training logs (18 MB) stay local
+*.npz
+logs/

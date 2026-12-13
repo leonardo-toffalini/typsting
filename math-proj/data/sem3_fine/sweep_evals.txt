@@ -1,0 +1,8 @@
+sweep_h02 rc=0 secs=1220
+sweep_h04 rc=0 secs=1255
+sweep_h03 rc=0 secs=1258
+sweep_h01 rc=0 secs=1259
+sweep_h07 rc=0 secs=791
+sweep_h06 rc=0 secs=826
+sweep_h08 rc=0 secs=830
+sweep_h09 rc=0 secs=830

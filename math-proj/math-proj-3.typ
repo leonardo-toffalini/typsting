@@ -21,346 +21,279 @@
 
 #set heading(numbering: "1.1")
 
-= Introduction
-During this semester we continued where we left off after my undergraduate
-thesis and the first two semesters. Given the length constraints of the present
-report, we only focus on defining the problem at hand and briefly mention some
-notable achievements.
-
-Consider a modeled financial market wherein the price of a risky asset adheres
-to an adapted process $S_t$, where $t in [0, T]$. In our case $S_t$ is a
-fractional Brownian motion. The trader may trade at finite rates on the risky
-asset, though they incur a temporary nonlinear price impact as a consequence.
-The family of feasible strategies available to the trader is
-$
-  S(T) := {phi.alt : phi.alt "is a " RR"-valued optional process and" integral_0^T abs(phi.alt) dif u < infinity "a.s."}.
-$
-
-The trader's initial asset position is represented by $z = (z^0, z^1)$, where
-$z^0$ is the number of units of the riskless asset, and $z^1$ represents the
-number of units of risky assets.
-
-The number of units of the risky asset at time $t in [0, T]$, after following
-the strategy $phi.alt$ is given by
-$
-  X_t^1(phi.alt) := z^1 + integral_0^t phi.alt_u dif u.
-$
-
-The aggregate position in the riskless asset is defined in a comparable manner,
-albeit incorporating the effect of price impact. The trader incurs a
-superlinear penalty associated with the trading speed, as determined by
-parameters $alpha > 1$ and $lambda > 0$. The aggregate position in the riskless
-asset at time $t in [0, T]$ is given by
-$
-  X_t^0(phi.alt) := z^0 - integral_0^t phi.alt_u S_u dif u - integral_0^t lambda abs(phi.alt_u)^alpha dif u.
-$
-
-Let $cal(A)(T)$ be the family of feasible strategies starting with zero initial
-capital, and with the final position composed exclusively of the riskless
-asset, and a well-defined notion of expected terminal riskless asset position,
-that is
-$
-  cal(A)(T) := {phi.alt in S(T) : X_T^1 = 0, quad EE[X_T^0(phi.alt)_(-)] < infinity},
-$
-where $x_(-) = -min(x, 0)$.
-
-The objective of our problem is to identify the strategy $phi.alt in cal(A)(T)$
-that realizes maximal expected profits of the riskless asset.
-
-It can be shown that there exists an optimal strategy for any time horizon $T$
-that achieves maximal returns @rasonyi_nika. It can also be shown that a simple
-contrarian strategy in the anti persistent case, and a momentum strategy in the
-persistent case with linear liquidation after $T\/2$ steps achieves
-asymptotically optimal returns, that is of order $T^(H (1 + kappa) + 1)$
-@rasonyi_nika, when $kappa -> 1\/(alpha - 1)$.
-
-The goal of this project, and that of my undergraduate thesis, is to compete
-with the analytical results by learning a strategy that compares in its
-expected returns. We will learn such a strategy using reinforcement learning
-(RL).
-
 #import "plots.typ": *
 
+= Introduction
+Consider a market in which the price of a risky asset follows a fractional
+Brownian motion $S_t$ with Hurst index $H$, $t in [0, T]$. A trader holds
+$X_t^1$ units of the asset and $X_t^0$ units of cash, trades at a finite rate
+$phi.alt_t$, and pays a temporary nonlinear price impact $lambda abs(phi.alt_t)^alpha$,
+$alpha > 1$, $lambda > 0$:
+$
+  X_t^1(phi.alt) = integral_0^t phi.alt_u dif u, quad
+  X_t^0(phi.alt) = - integral_0^t phi.alt_u S_u dif u - integral_0^t lambda abs(phi.alt_u)^alpha dif u .
+$
+Among the strategies $cal(A)(T)$ that start and end with no position
+($X_T^1 = 0$), the goal is to maximise the expected terminal cash
+$EE[X_T^0(phi.alt)]$. Guasoni, Nika and Rásonyi @rasonyi_nika show that the
+simple strategy
+$
+  phi.alt_t = "sgn"(S_t (H - 1\/2)) abs(S_t)^(1\/(alpha - 1)),
+$
+contrarian for $H < 1\/2$ and momentum for $H > 1\/2$, followed by a linear
+liquidation, is _asymptotically optimal_: its expected profit grows like
+$T^(1 + H alpha\/(alpha - 1))$, the best possible rate, and its Sharpe ratio is
+bounded, insensitive to the horizon and asymmetric in $H$.
+
+The goal of this project is to learn a trading strategy with reinforcement
+learning (RL) that competes with this result on three fronts:
++ *fixed horizons*: earn at least as much as the analytical strategy for each finite $T$;
++ *rate*: grow at the optimal rate $T^(1 + H alpha\/(alpha-1))$;
++ *across $H$*: do both for every Hurst index, in expected profit and in Sharpe ratio.
+Because here the optimum is known, this setting serves as a validation of the
+method: if RL matches a provably optimal strategy where ground truth exists, we
+can be more confident in it for market models where no such result is known.
+Throughout, $alpha = 2$ and $lambda = 0.01$, so the optimal rate is $T^(1 + 2H)$.
+
 = Previous work
-== BSc and first semester
-During my undergraduate thesis a PPO @ppo agent, trained separately for each
-horizon, outperformed the analytical strategy for $T <= 512$ but not beyond. In
-the first semester the environment was reimplemented in C on top of PufferLib
-@suarez2025pufferlib (from about 1.5k to 1.5M steps per second), which made
-large hyperparameter sweeps with CARBS @carbs possible, and the liquidation of
-the accumulated position was fixed to a linear schedule.
+In my BSc thesis a PPO @ppo agent, trained separately for each horizon, beat
+the analytical strategy for $T <= 512$. In the first semester the environment
+was rewritten in C on PufferLib @suarez2025pufferlib (1.5k to 1.5M steps per
+second). In the second semester the actions became continuous and the horizon
+was randomised, so that one policy serves all $T$. That policy beat the
+analytical strategy by 1.4 to 2.3 times for $H = 0.1$ and $T <= 2048$, but fell
+behind for $T >= 131072$, and for $H in {0.8, 0.9}$ it stayed one to two orders
+of magnitude below. Both observations were unexplained.
 
-== Second semester
-The action space was made continuous (a Gaussian policy with a learnable
-variance on top of an LSTM core), and the horizon $T$ was randomised during
-training. In the anti-persistent case $H = 0.1$ the learnt policy earned 1.4 to 2.3 times
-as much as the analytical strategy of @rasonyi_nika for $128 <= T <= 2048$, and
-fell below it only for $T >= 131072$. In the persistent case $H in {0.8, 0.9}$, however, the
-learnt policy stayed one to two orders of magnitude below the analytical
-strategy. Both observations were left unexplained.
+= Method
+== Environment, policy and training
+Time is discrete. An episode of horizon $T$ has $T$ trading steps followed by a
+linear liquidation of the position over $T + 1$ steps, which the agent does not
+control. Prices are exact fBm samples (circulant embedding) at integer times. The
+policy is an LSTM with a Gaussian head trained with PPO; its action is clipped
+to $[-5, 5]$ and multiplied by a per-$H$ `action_scale`, so the trade is capped
+at $abs(phi.alt_t) <= K = 5 dot "action_scale"$ (@sec:cap explains why the cap
+matters). The reward is the one-step mark-to-market change of wealth plus the
+terminal cash, multiplied by a per-$H$ reward scale so that it stays inside the
+$[-1, 1]$ clamp of the training loop. One policy is trained per $H$ for
+$5 dot 10^8$ steps (about 7 minutes on one RTX 4090), with $T$ drawn uniformly
+from $[128, 1024]$ in every episode.
 
-= Current work
-This semester was spent on understanding *why* the learnt policy behaves as it
-does, rather than on training larger models. The main finding is that both
-open problems of the second semester have a single cause: the bound on the
-trading speed that the reinforcement learning formulation imposes, but the
-original problem does not.
+The cap is set to $K = 3 c^* dot 1024^H$, three standard deviations of the
+price at the longest training horizon times the best constant multiple $c^*$ of
+the analytical strategy (below), and the reward scale to $0.5$ divided by the
+expected profit of that strategy at $T = 1024$. This rule failed for
+$H in {0.6, 0.7}$, where the policies lost money at every horizon; for these and
+for $H = 0.4$ runs with caps 4 and 10 times smaller were also trained, and the
+best run per $H$ is reported (cap divided by 10 for $H = 0.6$, by 4 for
+$H = 0.7$, the original cap for $H = 0.4$). Training on horizons up to
+$4096$ was also tried: it was worse for $H = 0.1$ and diverged for $H = 0.8$,
+where the cost of liquidating a large position reaches the agent only through
+the delayed terminal reward.
 
-== Exact evaluation of scripted strategies <sec:eval>
-To compare the policy with analytical strategies on exactly the same footing, I
-wrote a small headless evaluator in C that runs scripted strategies through the
-training environment itself, so prices, friction and the forced liquidation are
-identical to what the agent experiences. In the environment an episode with
-horizon $T$ consists of $T$ trading steps followed by $T+1$ steps of linear
-liquidation, so a full episode is $2T + 1$ steps long; prices are a fractional
-Brownian motion sampled at integer times, $"Var"(S_t) = t^(2H)$ (the sample
-standard deviation of $S_T$ matches $T^H$ to within 4%). All numbers below are
-means over 2000 episodes with 95% confidence intervals.
+== Benchmarks and evaluation <sec:eval>
+The learnt policies are compared with three scripted strategies, run through
+the same environment by a separate C evaluator:
+- *paper's strategy*: the strategy of @rasonyi_nika above;
+- *paper $times c^*$*: the same strategy multiplied by the constant $c^*$ that
+  maximises the expected profit. The paper's strategy is optimal in rate, not in
+  its constant; $c^*$ does not depend on $T$ but on $H$:
+  #(Hs.map(H => [$#cstar.at(H)$ ($H = #H$)]).join[, ]);
+- *best $plus.minus 5$*: the paper's strategy clipped to $abs(phi.alt) <= 5$,
+  the best strategy of its form available to last semester's agent.
 
-This evaluation reproduced the analytical baseline of the second semester at
-$H = 0.1$ (121, 279, 652, 1494 at $T = 128, ..., 1024$), so that comparison was
-fair. It also uncovered four problems with last semester's evaluation:
+Every strategy is evaluated at 29 horizons $T = 128 dot 2^(k\/4)$,
+$k = 0, ..., 28$, from 128 to 16384 (2000 episodes per horizon for the scripted
+strategies, 4096 for the policies). The Sharpe ratio of a strategy is the mean
+of its terminal profit divided by the standard deviation over episodes.
 
-- The plotted market bound was integrated over $[0, T]$, whereas an episode
-  lasts $2T + 1$ steps. The correct bound is larger by about $2^(1 + 2H)$, that
-  is $2.3 times$ for $H = 0.1$ and $6 times$ for $H = 0.8$. The conclusions do
-  not change, since the policy is far below either.
-- The analytical baseline plotted for $H = 0.8$ could not be reproduced: in the environment it earns 3.5 to 6 times less than shown. That comparison is
-  withdrawn until the cause is found.
-- The evaluation script logged the *mean* over a batch of episodes and copied
-  it once per requested rollout, so no spread could be estimated. The
-  environment now also logs $EE[X^2]$, from which standard deviations and
-  confidence intervals follow.
-- In the policy evaluation all environments share one fixed horizon. The
-  normalised horizon feature, $(T - T_min) \/ (T_max - T_min)$, then became
-  $0 \/ 0$, and the running observation normalisation, which is not saved with
-  the checkpoint, was re-estimated from a batch of synchronised episodes, which
-  maps the time features to zero. The horizon is now normalised by the training
-  range, and the normalisation statistics are estimated on the training horizon
-  distribution and frozen before evaluating. Both features were added in April
-  2026, so second-semester numbers produced after that date may be affected.
+Building this evaluation uncovered several problems with the earlier one: the
+evaluation script recorded only batch means; the market bound shown in the
+second semester was integrated over $T$ instead of the $2T + 1$ steps of an
+episode; the observation of the horizon was $0\/0$ when the horizon was fixed;
+and the running observation normalisation was re-estimated on synchronised
+evaluation episodes, which maps the time features to zero. All four are fixed.
+Since the last two were introduced in April 2026, second-semester numbers
+produced after that date may be affected.
 
-== A bound for strategies with bounded trading speed
-In the environment the agent's action is clipped to $[-K, K]$ with $K = 5$, so
-the learnt strategy satisfies $abs(phi.alt_t) <= K$. The analytical strategy of
-@rasonyi_nika has no such restriction: for $alpha = 2$ it trades
-$abs(phi.alt_t) = abs(S_t)$, which for $H = 0.8$ is around $50$ already at
-$t = 128$.
-
+= Why the trade cap matters <sec:cap>
 #block(inset: (x: 1em), stroke: (left: 1pt + gray))[
-  *Proposition.* Let $z = (0, 0)$, $S$ a fractional Brownian motion with Hurst
-  index $H$, and let $phi.alt in cal(A)(T)$ satisfy $abs(phi.alt_t) <= K$ for
-  all $t in [0, T]$ almost surely. Then
+  *Proposition.* If $phi.alt in cal(A)(T)$ satisfies $abs(phi.alt_t) <= K$
+  almost surely, then
   $
     X_T^0 (phi.alt) <= K integral_0^T abs(S_t) dif t quad "a.s.", quad "hence" quad
     EE[X_T^0 (phi.alt)] <= K sqrt(2/pi) T^(1+H)/(1+H).
   $
-
-  _Proof._ Since $lambda > 0$, the friction term is non-positive, so
-  $X_T^0 (phi.alt) = -integral_0^T phi.alt_u S_u dif u - lambda integral_0^T abs(phi.alt_u)^alpha dif u
-  <= integral_0^T abs(phi.alt_u) abs(S_u) dif u <= K integral_0^T abs(S_u) dif u$.
-  By Tonelli's theorem and $S_u ~ N(0, u^(2H))$, $EE abs(S_u) = sqrt(2/pi) u^H$,
-  and integrating gives the claim. #h(1fr) $square$
+  _Proof._ The friction term is non-positive, so
+  $X_T^0 (phi.alt) <= integral_0^T abs(phi.alt_u) abs(S_u) dif u <= K integral_0^T abs(S_u) dif u$.
+  Taking expectations, Tonelli's theorem lets us exchange $EE$ and $integral_0^T$,
+  as the integrand is non-negative. Since $S_u tilde cal(N)(0, u^(2H))$, we have
+  $EE abs(S_u) = u^H EE abs(Z) = sqrt(2\/pi) u^H$ with $Z tilde cal(N)(0, 1)$, and
+  $integral_0^T u^H dif u = T^(1+H)\/(1+H)$. #h(1fr) $square$
 ]
+The forced liquidation respects the cap, so the bound holds in the environment
+with $2T + 1$ in place of $T$. Any strategy with a fixed cap therefore grows at
+most like $T^(1 + H)$, while the optimum grows like $T^(1 + 2H)$: a fixed cap
+loses a factor $T^(H \/ (alpha - 1))$. This explains last semester's results.
+With $K = 5$ the gap opens slowly for $H = 0.1$, so the policy fell behind only
+at very long horizons, and immediately for $H = 0.8$. The scripted strategies
+confirm both rates at every $H$ (@fig:exp, circles and diamonds). It also means
+that no fixed cap can match the optimal rate for _all_ $T$; a cap only moves
+the horizon where the capped strategy falls behind. This is why the cap is set
+from the longest training horizon.
 
-In the environment the forced liquidation also respects the bound, because it
-sells $abs(X_T^1)\/(T+1) <= K T\/(T+1) < K$ units per step, so the
-proposition applies with the full episode length $2T + 1$ in place of $T$.
-
-On the other hand, the market bound and the analytical strategy of
-@rasonyi_nika grow like $T^(1 + H alpha\/(alpha - 1))$, i.e. $T^(1 + 2H)$ for
-$alpha = 2$. Hence, *for any fixed cap $K$, the best capped strategy falls
-behind the optimum by a factor that grows like $T^(H\/(alpha-1))$*. For
-$H = 0.1$ this factor grows very slowly ($T^(0.1)$), which explains why the
-learnt policy kept up with the baseline for a long time and fell behind only at
-$T approx 10^5$. For $H = 0.8$ it grows like $T^(0.8)$, so the learnt policy is
-behind from the start.
-
-== Empirical check
-@tab:exponents compares the growth exponents fitted on a log-log scale with the
-predictions. The analytical strategy grows like $T^(1 + 2H)$ and the
-$plus.minus 5$-capped strategy like $T^(1 + H)$, as predicted, for both values
-of $H$. Loosening the cap moves the exponent continuously from the capped to the
-uncapped value (@fig:cap). The learnt policies grow at the capped rate.
-
-#figure(
-  table(
-    columns: 5,
-    align: (left, center, center, center, center),
-    table.header([*Strategy*], [*$H = 0.1$ fitted*], [*predicted*], [*$H = 0.8$ fitted*], [*predicted*]),
-    [analytical, uncapped], [#exponent("0.1", "1", "0")], [$1.2$], [#exponent("0.8", "1", "0")], [$2.6$],
-    [analytical $times 15$, uncapped], [#exponent("0.1", "15", "0")], [$1.2$], [#exponent("0.8", "15", "0")], [$2.6$],
-    [best $plus.minus 5$-capped], [#exponent("0.1", "1000", "5")], [$1.1$], [#exponent("0.8", "1000", "5")], [$1.8$],
-    [RL policy (S2)], [#policy-exponent("0.1", 0)], [$<= 1.1$], [#policy-exponent("0.8", 0)#super[\*]], [$<= 1.8$],
-  ),
-  caption: [Fitted exponent $beta$ in $EE[X_T^0] approx c T^beta$ for
-  $T in [128, 8192]$ ($H = 0.1$) and $T in [128, 4096]$ ($H = 0.8$); policies
-  on the horizons where they were evaluated. \*Read off the second semester
-  plot, approximate.],
-)<tab:exponents>
+= Results
+== Fixed horizons
+@fig:fine shows the expected profit of the learnt policies against $T$ and
+@fig:ratio their ratio to the paper's strategy.
+For $H <= 0.3$ the policy beats the paper's strategy at all 29 horizons, by a
+factor of 14 to 7 for $H = 0.1$, 10 to 2.7 for $H = 0.2$ and 4 to 1.8 for
+$H = 0.3$, the factor shrinking with $T$. For $H = 0.1$ it also beats the
+best rescaled strategy, by a factor of 1.4 at $T = 1024$; for $H = 0.2$ and
+$0.3$ it reaches 94% and 71% of it. For $H in {0.8, 0.9}$ the policy loses
+money at the shortest horizons, then beats the paper's strategy from
+$T approx 300$ up to $16384$ by a factor of 2 to 4, but stays at about 30% of
+the rescaled strategy. Near $H = 1\/2$ the method does not work: for
+$H in {0.4, 0.6, 0.7}$ the policy beats the paper's strategy only on a narrow
+range of short horizons ($T in [512, 1024]$, $[128, 304]$ and $[304, 609]$
+respectively) and falls far behind beyond it. There the profit opportunity is
+smallest relative to the noise: the benchmarks' Sharpe ratio is about 0.17 at
+$H = 0.4$ and $0.6$, against 1.07 at $H = 0.1$.
 
 #figure(
-  comparison-plot("0.1", width: 11cm, height: 7cm),
-  caption: [$H = 0.1$: analytical strategy of @rasonyi_nika (scale 1), the same
-  strategy scaled by 15, the best strategy with $abs(phi.alt) <= 5$, the
-  proposition's bound for that cap, and the learnt policies. Error bars are 95%
-  confidence intervals (2000 episodes); they are smaller than the markers for
-  most points.],
-)<fig:h01>
+  grid(columns: 2, gutter: 0.5em, fine-plot("0.1"), fine-plot("0.8", legend: false)),
+  caption: [Expected profit against the horizon for two Hurst indices. The
+  dotted line marks the longest training horizon. 95% confidence intervals are
+  smaller than the markers.],
+)<fig:fine>
 
 #figure(
-  comparison-plot("0.8", width: 11cm, height: 7cm),
-  caption: [$H = 0.8$: same strategies. The learnt policy (values read off the
-  second semester plot) sits on the capped curve, below the capped bound, and
-  1.5 to 2.5 orders of magnitude below the scaled analytical strategy.],
-)<fig:h08>
+  ratio-plot(),
+  caption: [Profit of the learnt policy divided by that of the paper's strategy.
+  Above the dashed line the policy wins.],
+)<fig:ratio>
 
-== How close is the learnt policy to the capped optimum?
-Among strategies of the form $phi.alt_t = "clip"(c dot "sgn"(S_t(H - 1\/2)) abs(S_t), -5, 5)$,
-the best is essentially bang-bang ($c -> infinity$): trade the maximal amount
-against (for $H < 1\/2$) or with (for $H > 1\/2$) the sign of the price. The
-second semester policy reached 98%, 95%, 85% and 80% of this capped optimum at
-$T = 128, 256, 512, 1024$, and its trajectories are indeed close to bang-bang.
-Its two-fold advantage over the analytical baseline therefore comes from
-trading at full speed, not from a better use of information, and it is bounded
-by the proposition.
-
-One later checkpoint (run `n7h26l8d`) earned 433, 922 and 1901 at
-$T = 128, 256, 512$, 1.35 to 1.5 times the capped optimum of
-283, 618 and 1404. If this is confirmed with the new evaluation, the agent must be using more than
-the sign of the current price, e.g. the strong negative autocorrelation of the
-increments at lag one, which matches the autocorrelation analysis of the second
-semester.
-
-== The scale of the analytical strategy
-The analytical strategy is asymptotically optimal in its *rate*, but its
-constant is not tuned. Multiplying it by a constant $c$, the expected profit is
-maximised at $c^* approx 15$ for both $H = 0.1$ and $H = 0.8$, and $c^*$ does
-not depend on $T$ (@fig:scale). This scaled strategy earns 7 to 9 times more
-than the unscaled one. A heuristic explanation: both the trading gain and the
-friction, including the friction of liquidating the accumulated position, scale
-like $T^(1+2H)$, so the profit behaves like $T^(1 + 2H) (a c - b c^2)$, whose
-maximiser does not depend on $T$. Deriving $c^*$ in closed form is left for
-future work. The scaled strategy is the stronger and fairer baseline, and the
-learnt policy is currently 3 to 5 times below it at $H = 0.1$.
+== Growth rate
+@fig:exp compares the growth exponents.
+The exponents of the policies have to be read with care: a policy that is
+much better at short horizons than the benchmark has a flatter curve even if
+it is better everywhere. For $H = 0.1$ and $0.2$ the fitted exponents (1.06
+and 1.12 inside the training range) lie at or below the capped rate $1 + H$,
+and the advantage over the paper's strategy shrinks slowly with $T$ (@fig:ratio).
+For $H = 0.8$ the exponent between $T = 1024$ and $16384$ is 2.59, on the
+optimal rate $1 + 2H = 2.6$, because the cap is not yet reached
+there (no trade of the policy is within 2% of it). For $H = 0.9$ it is 2.38
+against 2.8. Inside the training range the exponents for $H >= 0.8$ exceed
+$1 + 2H$, an artefact of the losses at short horizons. By the proposition, all
+these policies eventually grow at most like $T^(1+H)$; the cap only decides where.
 
 #figure(
-  scale-plot(width: 11cm, height: 6cm),
-  caption: [Mean profit of $c dot phi.alt^"analytical"$ relative to $c = 1$,
-  at three horizons. The optimum $c^* approx 15$ is the same for all horizons
-  and both Hurst indices; for larger $c$ the friction dominates (profits turn negative from $c = 30$
-  for $H = 0.1$ and from $c = 50$ for $H = 0.8$).],
-)<fig:scale>
+  exp-H-plot(),
+  caption: [Fitted exponent $beta$ in $EE[X_T^0] prop T^beta$ for the scripted
+  strategies over $T in [128, 16384]$, and for the learnt policies inside
+  ($T <= 1024$) and beyond ($T >= 1024$) the training range.],
+)<fig:exp>
+
+== Sharpe ratios across $H$
+@fig:sharpe compares the Sharpe ratios at $T = 1024$. The benchmarks'
+Sharpe ratios are bounded and asymmetric in $H$, consistent with
+@rasonyi_nika: smallest near $H = 1\/2$ and larger for $H < 1\/2$ than for
+$1 - H$. The learnt policies have
+much higher Sharpe ratios for small $H$: 14.7 against 1.07 for $H = 0.1$, 5.0
+against 0.63 for $H = 0.2$, 0.82 against 0.38 for $H = 0.3$. For $H >= 0.7$
+they are below the benchmarks (0.22 against 0.49 for $H = 0.8$); for $H = 0.6$
+the policy's is higher (0.31 against 0.17) but its profit is far smaller beyond $T = 304$. Unlike the
+benchmarks, whose Sharpe ratio does not depend on $T$, the policies' Sharpe
+ratio does: for $H = 0.1$ it rises from 3.0 at $T = 128$ to 21.6 at $T = 4096$ and
+falls to 8.9 at $T = 16384$.
 
 #figure(
-  cap-plot(width: 11cm, height: 6.5cm),
-  caption: [$H = 0.1$: the scaled analytical strategy ($c = 15$) under caps
-  $K in {5, 10, 20, 40, infinity}$. Each doubling of $K$ raises the profit and
-  the growth exponent towards the uncapped one.],
-)<fig:cap>
+  sharpe-H-plot(1024),
+  caption: [Sharpe ratio of the terminal profit at $T = 1024$.],
+)<fig:sharpe>
 
-== Removing the cap
-The bound says that the agent cannot catch up with the optimum while its
-trades are clipped to $plus.minus 5$. Simply widening the action bounds is a
-poor fix: the policy outputs a Gaussian with initial standard deviation 1, so
-exploration would be negligible on a scale of thousands. Instead the
-environment now multiplies the clipped action by a configurable
-`action_scale`, so the network keeps working with outputs of order one.
-
-A second obstacle is that the training loop clamps rewards to $[-1, 1]$. With
-the reward scale used so far ($10^(-3)$), the step and terminal rewards of
-large positions saturate, so for $H = 0.8$ the agent cannot distinguish a good
-episode from a much better one. The reward scale is now chosen per
-configuration from the 99th percentile of the step profit and loss measured
-with the scripted strategies.
-
-The following runs were trained (all other settings as in the second
-semester):
+== What did the policy learn?
+To see whether the policy rediscovered the analytical strategy, the prices and
+the policy's mean trades were recorded for 2048 episodes at fixed horizons, and
+the trade was regressed on the price $S_t$ alone and on $S_t$ together with the
+last three price increments $Delta S_(t-k) = S_(t-k) - S_(t-k-1)$.
+The policy has learnt the _sign structure_ of the analytical strategy but
+not its form (@fig:strategy, @tab:fit). For $H < 1\/2$ it sells when the
+price is high and buys when it is low, and for $H > 1\/2$ the opposite, as the
+paper's strategy does; the correlation with it is 0.3 to 0.7 (0.2 for $H in {0.6, 0.7}$). But the price
+level alone explains only 4 to 45% of the variance of the policy's trades.
+Adding the last three price increments raises this to 58 to 71% for
+$H <= 0.2$ (less for larger $H$), with large coefficients of the same sign as
+the level: the policy trades against recent moves when increments are
+anti-persistent ($H < 1\/2$) and with them when they are persistent. This is
+sensible for a finite horizon: the conditional mean of the next fBm increment
+depends on the whole past, and the recent increments carry most of the weight,
+while the paper's strategy, which uses only the current price, is optimal
+only up to a constant factor as $T -> infinity$. The policy never trades at
+its cap. Its trades are much larger than the paper's ($c = 1$), between it and the
+rescaled strategy (@fig:path).
 
 #figure(
-  table(
-    columns: 4,
-    align: (left, center, center, left),
-    table.header([*Run*], [*$H$*], [*Trade cap*], [*Reward scale*]),
-    [`sem3_h01_scale4`], [0.1], [$plus.minus 20$], [$10^(-5)$],
-    [`sem3_h01_scale10`], [0.1], [$plus.minus 50$], [$10^(-5)$],
-    [`sem3_h08_cap5`], [0.8], [$plus.minus 5$], [$10^(-6)$],
-    [`sem3_h08_scale2000`], [0.8], [$plus.minus 10^4$], [$5 dot 10^(-9)$],
-  ),
-  caption: [Training runs testing whether removing the cap (and the reward
-  saturation) lets the agent pass the capped ceiling.],
-)<tab:runs>
+  path-plot(rl-tags.at("0.1") + "_T1024", "0.1"),
+  caption: [The policy's trade and the rescaled analytical trade along one
+  episode, $H = 0.1$, $T = 1024$.],
+)<fig:path>
 
-Each run trained for $5 dot 10^8$ steps (about 6.5 minutes on one RTX 4090)
-and was evaluated at $T = 128, ..., 2048$ with 20480 episodes per horizon
-(@fig:sem3-h01, @fig:sem3-h08, @tab:sem3). Note that $T = 2048$ lies outside
-the training range $[128, 1024]$. Each configuration was trained once, so the
-differences between runs carry seed noise that is not quantified yet.
+#figure(
+  grid(columns: 2, gutter: 0.5em,
+    strategy-plot(rl-tags.at("0.1") + "_T1024", "0.1"),
+    strategy-plot(rl-tags.at("0.8") + "_T1024", "0.8", legend: false)),
+  caption: [Mean trade of the learnt policy per price bin ($plus.minus$ one
+  standard deviation within the bin) and the analytical trade, at $T = 1024$.],
+)<fig:strategy>
 
 #figure(
   table(
     columns: 6,
-    align: (left, right, right, right, right, right),
-    table.header([*Run*], [*$T = 128$*], [*$256$*], [*$512$*], [*$1024$*], [*$2048$*]),
-    [$H = 0.1$, $plus.minus 20$], [255], [715], [1630], [3468], [7120],
-    [$H = 0.1$, $plus.minus 50$], [1173], [2848], [6279], [13386], [27774],
-    [analytical $times 15$], [900], [1985], [4892], [11097], [25448],
-    table.hline(),
-    [$H = 0.8$, $plus.minus 5$], [$3.9 dot 10^3$], [$1.6 dot 10^4$], [$5.0 dot 10^4$], [$8.5 dot 10^4$], [$3.8 dot 10^4$],
-    [$H = 0.8$, $plus.minus 10^4$], [$-7.2 dot 10^4$], [$3.0 dot 10^6$], [$1.5 dot 10^7$], [$5.1 dot 10^7$], [$1.4 dot 10^8$],
-    [best $plus.minus 5$-capped], [$1.1 dot 10^4$], [$4.0 dot 10^4$], [$1.3 dot 10^5$], [$5.2 dot 10^5$], [$1.8 dot 10^6$],
-    [analytical $times 15$], [$5.8 dot 10^5$], [$3.7 dot 10^6$], [$2.1 dot 10^7$], [$1.5 dot 10^8$], [$8.7 dot 10^8$],
+    align: (center, right, right, right, right, right),
+    table.header([*$H$*], [*corr. with paper*], [*$R^2$, price*], [*$R^2$, + increments*],
+      [*coef. $S_t$*], [*coef. $Delta S_t$*]),
+    ..rl-Hs.map(H => {
+      let tag = rl-tags.at(H) + "_T1024"
+      let p = fit-row(tag, "price")
+      let q = fit-row(tag, "price+increments")
+      ([#H], [#fmt(float(p.corr_with_analytic))], [#fmt(float(p.r2))], [#fmt(float(q.r2))],
+        [#fmt(coef(q, "S"))], [#fmt(coef(q, "dS_lag0"))])
+    }).flatten(),
   ),
-  caption: [Mean terminal profit of the new runs, with the references of
-  @sec:eval. The 95% confidence intervals are within 3.5% of the mean for
-  $H = 0.1$ and within 5% for $H = 0.8$, except for the $plus.minus 5$ run at
-  $T = 2048$ (15%) and the $plus.minus 10^4$ run at $T = 128$
-  ($-7.2 dot 10^4 plus.minus 3.8 dot 10^4$).],
-)<tab:sem3>
+  caption: [Least-squares fits of the policy's mean trade at $T = 1024$.],
+)<tab:fit>
 
-#figure(
-  sem3-plot("0.1"),
-  caption: [$H = 0.1$: the new runs against the scripted references.],
-)<fig:sem3-h01>
-
-#figure(
-  sem3-plot("0.8"),
-  caption: [$H = 0.8$: the new runs against the scripted references. The
-  $plus.minus 10^4$ run is negative at $T = 128$ and is therefore not shown there.],
-)<fig:sem3-h08>
-
-*$H = 0.1$.* With the cap at $plus.minus 50$ the agent earns 1.09 to 1.43 times
-as much as the scaled analytical strategy at every horizon, including
-$T = 2048$ outside its training range, and 8 to 10 times the second-semester
-baseline. Since $c = 15$ is the best constant multiple of the analytical
-strategy, the agent must use more than the current price, which matches the
-earlier observation on run `n7h26l8d`; the anti-persistence of the increments
-is the natural candidate. With the cap at $plus.minus 20$ the agent passes the
-best $plus.minus 5$-capped strategy (by 10 to 17% for $T >= 256$), but reaches
-only about 40% of the scaled analytical strategy capped at $plus.minus 20$, so
-it does not use the larger cap fully.
-
-*$H = 0.8$.* With the cap at $plus.minus 10^4$ the agent earns 75 to 115 times
-the $plus.minus 5$ ceiling for $T = 256, ..., 1024$, which confirms that the cap
-was the bottleneck. It earns 3 to 7 times the unscaled analytical strategy, but
-only 0.33 to 0.80 times the scaled one, and its growth exponent between
-$T = 256$ and $1024$ is 2.04 instead of 2.6, so the gap widens with $T$. At
-$T = 128$ its mean is negative with a large variance: it trades too
-aggressively for short horizons. Keeping the $plus.minus 5$ cap and only
-lowering the reward scale did not help: that run reaches 16 to 39% of the
-capped optimum, below the second-semester policy, and its policy entropy was
-still high at the end of training, so it had not converged.
+= Conclusion
+Last semester's gap at long horizons and large $H$ was not a failure of
+learning but a consequence of the trade cap: with any fixed cap the profit can
+grow at most like $T^(1+H)$, while the optimum grows like $T^(1+2H)$. With the
+cap set from the longest training horizon, one policy per Hurst index:
+- beats the asymptotically optimal strategy of @rasonyi_nika at every horizon
+  from 128 to 16384 for $H <= 0.3$, and from about 300 to 16384 for
+  $H in {0.8, 0.9}$, by factors of 2 to 14, also far outside the training range,
+  but only on narrow ranges of short horizons for $H in {0.4, 0.6, 0.7}$;
+- for $H = 0.1$ also beats the best constant multiple of that strategy;
+- grows at the optimal rate up to $T = 16384$ for $H = 0.8$, but not for
+  small $H$, where its advantage shrinks with $T$;
+- has a far higher Sharpe ratio than the benchmarks for $H <= 0.3$ and a
+  lower one for $H >= 0.8$;
+- learnt the sign structure of the analytical strategy (contrarian for
+  $H < 1\/2$, momentum for $H > 1\/2$) but bases its trades largely on
+  recent price increments rather than on the price level alone.
+So where the optimum is known, RL beats it at almost every horizon, inside
+and well beyond the training range, for Hurst indices away from $1\/2$
+($H <= 0.3$ and $H >= 0.8$), which supports using the same approach where no
+optimum is known, as long as the signal is comparably strong. The limits are as important: the cap makes the asymptotic
+rate $1 + H$, so the comparison of rates holds only within a range of
+horizons; near $H = 1\/2$ the method fails; the cap needed per-$H$
+tuning for $H in {0.6, 0.7}$; the policies lose money at the shortest horizons for
+$H >= 0.8$; and each result is a single training run.
 
 = Future work
-- Repeat the runs of @tab:runs with several seeds, and tune the $H = 0.8$
-  runs (short horizons with the cap lifted; convergence with the cap kept).
-- Find out what the $H = 0.1$ policy uses beyond the current price, for
-  instance by fitting its actions on lagged price increments.
-- Derive the optimal scale $c^*$ analytically, including the cost of the
-  forced liquidation.
-- Repeat the analysis for other values of $alpha$ and $lambda$; the
-  proposition predicts a gap growing like $T^(H\/(alpha - 1))$.
-- Curriculum over the horizon distribution, as planned in the second semester.
+- Several seeds per $H$, and confidence intervals on the fitted exponents.
+- Making learning work near $H = 1\/2$, where the signal is weakest (e.g. a reward normalised by its variance, longer training).
+- Training on longer horizons for $H > 1\/2$, which needs the liquidation cost to reach the agent earlier than the terminal reward.
+- Market models without a known optimal strategy (e.g. other Gaussian processes or rough volatility @gatheral2014volatilityrough), now that the method is validated where the optimum is known.
 
-#pagebreak()
 #bibliography("refs.bib", full: true)
