@@ -1,0 +1,2 @@
+lvr_h06 0.6 19 5.3e-7 --env.vr-window 128 --train.total-timesteps 2000000000
+lvr_h07 0.7 230 3.1e-8 --env.vr-window 128 --train.total-timesteps 2000000000

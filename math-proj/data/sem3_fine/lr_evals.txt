@@ -1,0 +1,8 @@
+lr_h03 rc=0 secs=826
+lr_h08 rc=0 secs=814
+lr_h04 rc=0 secs=810
+lr_h07 rc=0 secs=819
+lr_h06 rc=0 secs=825
+lr_h01 rc=0 secs=812
+lr_h02 rc=0 secs=809
+lr_h09 rc=0 secs=813
