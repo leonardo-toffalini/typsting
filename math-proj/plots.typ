@@ -173,14 +173,14 @@
   xlabel: [horizon $T$], ylabel: [expected return],
   xaxis: (ticks: (128, 1024, 8192).map(t => (t, str(t)))),
   legend: if legend { (position: left + top) } else { none },
-  ..(("paper", [paper ($c = 1$)], "o"), ("scaled", [paper $times c^*$], "s"), ("cap5", [best $plus.minus 5$], "d"))
+  ..(("paper", [analytical strategy], "o"), ("scaled", [analytical strategy $times c^*$], "o"), ("cap5", [best $plus.minus 5$], "o"))
     .map(((s, lab, m)) => {
       let r = fine-series(H, s)
       lq.plot(col(r, "T"), col(r, "mean"), mark: m, mark-size: 3pt, stroke: (dash: "dashed"), color: C.at(s), label: lab)
     }),
   {
     let r = rl(H).filter(x => float(x.mean) > 0)
-    lq.plot(col(r, "T"), col(r, "mean"), mark: "x", mark-size: 3pt, stroke: 1.5pt, color: C.rl, label: [RL])
+    lq.plot(col(r, "T"), col(r, "mean"), mark: "o", mark-size: 3pt, stroke: 1.5pt, color: C.rl, label: [RL])
   },
   lq.vlines(1024, stroke: (paint: gray, dash: "dotted")),
 )
@@ -200,12 +200,12 @@
     xlabel: [horizon $T$], ylabel: [return $\/ T^(1+2H)$],
     xaxis: (ticks: (128, 1024, 8192).map(t => (t, str(t)))),
     legend: if legend { (position: left + horizon) } else { none },
-    ..(("paper", [paper ($c = 1$)], "o"), ("scaled", [paper $times c^*$], "s"))
+    ..(("paper", [analytical strategy], "o"), ("scaled", [analytical strategy $times c^*$], "o"))
       .map(((s, lab, m)) => {
         let q = fine-series(H, s)
         lq.plot(col(q, "T"), comp(q), mark: m, mark-size: 3pt, stroke: (dash: "dashed"), color: C.at(s), label: lab)
       }),
-    lq.plot(col(r, "T"), comp(r), mark: "x", mark-size: 3pt, stroke: 1.5pt, color: C.rl, label: [RL]),
+    lq.plot(col(r, "T"), comp(r), mark: "o", mark-size: 3pt, stroke: 1.5pt, color: C.rl, label: [RL]),
     lq.plot(ts, ts.map(t => y0 * calc.pow(t / t0, -float(H))), mark: none,
       stroke: (paint: gray, dash: "dotted"), label: [rate $1 + H$]),
     lq.plot(ts, ts.map(t => y0 * calc.pow(t / t0, -2 * float(H))), mark: none,
@@ -218,9 +218,11 @@
 #let ratio-plot(width: 11cm, height: 6.5cm, against: "paper") = lq.diagram(
   width: width, height: height, xscale: "log", yscale: "log",
   xlabel: [horizon $T$],
-  ylabel: if against == "paper" [RL return / paper's strategy] else [RL return / paper $times c^*$],
+  ylabel: if against == "paper" [RL / analytical strategy] else [RL / analytical strategy $times c^*$],
+  yaxis: if against == "paper" { (:) } else { (ticks: (0.1, 0.2, 0.5, 1, 2).map(y => (y, str(y)))) },
   xaxis: (ticks: (128, 512, 2048, 8192).map(t => (t, str(t)))),
-  legend: (position: right + top),
+  // against c*: curves fill the right side, so the legend goes outside the data area
+  legend: if against == "paper" { (position: right + top) } else { (position: left + horizon, dx: 100% + 0.5em) },
   lq.hlines(1, stroke: (paint: black, dash: "dashed")),
   lq.vlines(1024, stroke: (paint: gray, dash: "dotted")),
   ..rl-Hs.map(H => {
@@ -243,12 +245,12 @@
     legend: (position: left + top),
     lq.plot((0.05, 0.95), (1.1, 2.9), mark: none, stroke: black, label: [$1 + 2H$ (optimal rate)]),
     lq.plot((0.05, 0.95), (1.05, 1.95), mark: none, stroke: (paint: black, dash: "dashed"), label: [$1 + H$ (any fixed cap)]),
-    lq.plot(hs, Hs.map(H => slope(fine-series(H, "paper"))), mark: "o", stroke: none, color: C.paper, label: [paper's strategy]),
-    lq.plot(hs, Hs.map(H => slope(fine-series(H, "cap5"))), mark: "d", stroke: none, color: C.cap5, label: [best $plus.minus 5$]),
-    ..((128, 1024, "^", [RL, $T <= 1024$], C.rl), (1024, 16384, "star", [RL, $T >= 1024$], npg.at(1))).map(((lo, hi, m, lab, c)) => {
-      let pts = rl-Hs.map(H => (float(H), slope-in(rl(H), lo, hi))).filter(((h, b)) => b != none)
-      lq.plot(pts.map(x => x.at(0)), pts.map(x => x.at(1)), mark: m, mark-size: 6pt, stroke: none, color: c, label: lab)
-    }),
+    lq.plot(hs, Hs.map(H => slope(fine-series(H, "paper"))), mark: "o", mark-size: 5pt, stroke: none, color: C.paper, label: [analytical strategy]),
+    lq.plot(hs, Hs.map(H => slope(fine-series(H, "cap5"))), mark: "o", mark-size: 5pt, stroke: none, color: C.cap5, label: [best $plus.minus 5$]),
+    {
+      let pts = rl-Hs.map(H => (float(H), slope-in(rl(H), 128, 16384))).filter(((h, b)) => b != none)
+      lq.plot(pts.map(x => x.at(0)), pts.map(x => x.at(1)), mark: "o", mark-size: 5pt, stroke: none, color: C.rl, label: [RL])
+    },
   )
 }
 
@@ -257,7 +259,7 @@
   width: width, height: height,
   xlabel: [Hurst index $H$], ylabel: [Sharpe ratio at $T = #T$],
   legend: (position: center + top),
-  ..(("paper", [paper ($c = 1$)], "o"), ("scaled", [paper $times c^*$], "s"), ("cap5", [best $plus.minus 5$], "d"))
+  ..(("paper", [analytical strategy], "o"), ("scaled", [analytical strategy $times c^*$], "s"), ("cap5", [best $plus.minus 5$], "d"))
     .map(((s, lab, m)) => lq.plot(Hs.map(float), Hs.map(H => sharpe(at-T(fine-series(H, s), T))),
       mark: m, stroke: (dash: "dashed"), color: C.at(s), label: lab)),
   lq.plot(rl-Hs.map(float), rl-Hs.map(H => sharpe(at-T(rl(H), T))), mark: "x", mark-size: 6pt, stroke: 1.5pt, color: C.rl, label: [RL]),
@@ -277,8 +279,8 @@
     title: [$H = #H$, $T = #r.at(0).T$],
     xlabel: [price $S_t$], ylabel: [trade $phi.alt_t$],
     legend: if legend { (position: left + top) } else { none },
-    lq.plot(col(r, "S"), col(r, "phi_analytic"), mark: none, stroke: (dash: "dashed"), color: C.paper, label: [paper ($c = 1$)]),
-    lq.plot(col(r, "S"), col(r, "phi_analytic").map(v => c * v), mark: none, stroke: (dash: "dotted"), color: C.scaled, label: [paper $times c^*$]),
+    lq.plot(col(r, "S"), col(r, "phi_analytic"), mark: none, stroke: (dash: "dashed"), color: C.paper, label: [analytical strategy]),
+    lq.plot(col(r, "S"), col(r, "phi_analytic").map(v => c * v), mark: none, stroke: (dash: "dotted"), color: C.scaled, label: [analytical strategy $times c^*$]),
     lq.plot(col(r, "S"), col(r, "phi"), yerr: col(r, "phi_std"), mark: "o", mark-size: 3pt, stroke: 1.5pt, color: C.rl, label: [RL (mean, $plus.minus$ sd)]),
   )
 }
@@ -293,7 +295,7 @@
     xlabel: [step $t$], ylabel: [trade $phi.alt_t$],
     legend: (position: right + top),
     lq.plot(col(r, "t"), col(r, "phi_mean"), mark: none, stroke: 0.8pt, color: C.rl.transparentize(25%), label: [RL (mean action)]),
-    lq.plot(col(r, "t"), col(r, "phi_analytic").map(v => c * v), mark: none, stroke: 1.4pt, color: C.scaled, label: [paper $times c^*$]),
+    lq.plot(col(r, "t"), col(r, "phi_analytic").map(v => c * v), mark: none, stroke: 1.4pt, color: C.scaled, label: [analytical strategy $times c^*$]),
   )
 }
 
@@ -336,3 +338,26 @@
     } else { [--] }
   })).flatten(),
 )
+
+// return / T^(1+2H) of the LSTM policy and of the linear policy trained with pink exploration noise
+#let linear-plot(H, width: 7.5cm, height: 6cm, legend: none, yticks: auto) = {
+  let e = 1 + 2 * float(H)
+  // log axis: drop horizons where a strategy loses money
+  let comp(r) = r.filter(x => float(x.mean) > 0)
+  let ys(r) = comp(r).map(x => float(x.mean) / calc.pow(float(x.T), e))
+  let lin = csv("data/sem3_fine/fine_linraw_h" + H.replace(".", "") + ".csv", row-type: dictionary)
+  let q = fine-series(H, "scaled")
+  lq.diagram(
+    width: width, height: height, xscale: "log", yscale: "log",
+    title: [$H = #H$],
+    xlabel: [horizon $T$], ylabel: [return $\/ T^(1+2H)$],
+    xaxis: (ticks: (128, 1024, 8192).map(t => (t, str(t)))),
+    yaxis: if yticks == auto { (:) } else { (ticks: yticks.map(y => (y, str(y)))) },
+    legend: if legend == none { none } else { (position: legend) },
+    lq.plot(col(comp(q), "T"), ys(q), mark: "o", mark-size: 3pt, stroke: (dash: "dashed"), color: C.scaled, label: [analytical strategy $times c^*$]),
+    lq.plot(col(comp(rl(H)), "T"), ys(rl(H)), mark: "o", mark-size: 3pt, stroke: 1.5pt, color: C.rl, label: [RL, LSTM]),
+    lq.plot(col(comp(lin), "T"), ys(lin), mark: "o", mark-size: 3pt, stroke: 1.5pt, color: npg.at(1),
+      label: [RL, linear, pink noise]),
+    lq.vlines(1024, stroke: (paint: gray, dash: "dotted")),
+  )
+}

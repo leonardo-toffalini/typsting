@@ -53,7 +53,7 @@ provably optimal strategy, we can trust it more where no such result exists.
   text(size: 13pt, scale-plot(width: 13cm, height: 9.5cm)),
   [
     - scaling the paper's strategy by $c$ keeps its rate $T^(1+2H)$
-    - best multiple $c^*$: from 5 near $H = 1\/2$ to 25 at $H = 0.9$
+    - best multiple $c^*$: from 4.5 near $H = 1\/2$ to 25.7 at $H = 0.9$
     - for a fixed $H$, $c^*$ is the same at every $T$ (one line per $T$)
     - 2--13$times$ the return of $c = 1$
     - $=>$ *paper $times c^*$* is the fair baseline
